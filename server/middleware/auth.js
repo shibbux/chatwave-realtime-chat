@@ -1,8 +1,9 @@
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const { getJwtSecret } = require("../config/env");
 
 const generateToken = (id) =>
-  jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: "30d" });
+  jwt.sign({ id }, getJwtSecret(), { expiresIn: "30d" });
 
 /** Express middleware: verifies `Authorization: Bearer <token>`. */
 const protect = async (req, res, next) => {
@@ -11,7 +12,7 @@ const protect = async (req, res, next) => {
     return res.status(401).json({ message: "Not authorized, no token" });
   }
   try {
-    const decoded = jwt.verify(header.split(" ")[1], process.env.JWT_SECRET);
+    const decoded = jwt.verify(header.split(" ")[1], getJwtSecret());
     req.user = await User.findById(decoded.id).select("-password");
     if (!req.user) {
       return res.status(401).json({ message: "Not authorized, user not found" });
@@ -30,7 +31,7 @@ const socketAuth = async (socket, next) => {
   try {
     const token = socket.handshake.auth && socket.handshake.auth.token;
     if (!token) return next(new Error("Authentication error: no token"));
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, getJwtSecret());
     const user = await User.findById(decoded.id).select("-password");
     if (!user) return next(new Error("Authentication error: user not found"));
     socket.user = user;

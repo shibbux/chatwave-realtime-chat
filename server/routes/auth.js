@@ -2,6 +2,7 @@ const express = require("express");
 const { rateLimit } = require("express-rate-limit");
 const User = require("../models/User");
 const { generateToken } = require("../middleware/auth");
+const { isNonEmptyString } = require("../utils/validate");
 
 const router = express.Router();
 
@@ -26,40 +27,65 @@ const publicUser = (user) => ({
   avatar: user.avatar,
 });
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Map known client-caused Mongoose errors to 400; anything else stays 500. */
+const authError = (res, err) => {
+  if (err.name === "ValidationError" || err.name === "CastError") {
+    return res.status(400).json({ message: err.message });
+  }
+  if (err.code === 11000) {
+    return res.status(400).json({ message: "User already exists with this email" });
+  }
+  return res.status(500).json({ message: "Server error" });
+};
+
 // POST /api/auth/register
 router.post("/register", async (req, res) => {
   try {
-    const { name, email, password, avatar } = req.body;
-    if (!name || !email || !password) {
+    const { name, email, password, avatar } = req.body || {};
+    if (!isNonEmptyString(name) || !isNonEmptyString(email) || typeof password !== "string" || !password) {
       return res.status(400).json({ message: "Please provide name, email and password" });
     }
-    const exists = await User.findOne({ email: email.toLowerCase() });
+    if (!EMAIL_RE.test(email.trim())) {
+      return res.status(400).json({ message: "Please provide a valid email address" });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ message: "Password must be at least 6 characters" });
+    }
+    if (avatar !== undefined && typeof avatar !== "string") {
+      return res.status(400).json({ message: "avatar must be a string URL" });
+    }
+    const exists = await User.findOne({ email: email.trim().toLowerCase() });
     if (exists) {
       return res.status(400).json({ message: "User already exists with this email" });
     }
     const user = await User.create({
-      name,
-      email,
+      name: name.trim(),
+      email: email.trim(),
       password,
       ...(avatar ? { avatar } : {}),
     });
     res.status(201).json({ ...publicUser(user), token: generateToken(user._id) });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    authError(res, err);
   }
 });
 
 // POST /api/auth/login
 router.post("/login", async (req, res) => {
   try {
-    const { email, password } = req.body;
-    const user = await User.findOne({ email: (email || "").toLowerCase() });
-    if (user && (await user.matchPassword(password || ""))) {
+    const { email, password } = req.body || {};
+    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+      return res.status(401).json({ message: "Invalid email or password" });
+    }
+    const user = await User.findOne({ email: email.toLowerCase() });
+    if (user && (await user.matchPassword(password))) {
       return res.json({ ...publicUser(user), token: generateToken(user._id) });
     }
     res.status(401).json({ message: "Invalid email or password" });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    authError(res, err);
   }
 });
 

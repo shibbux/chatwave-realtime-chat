@@ -3,6 +3,7 @@ const Chat = require("../models/Chat");
 const Message = require("../models/Message");
 const User = require("../models/User");
 const { protect } = require("../middleware/auth");
+const { isValidId, isNonEmptyString } = require("../utils/validate");
 
 const router = express.Router();
 
@@ -20,6 +21,9 @@ router.post("/", protect, async (req, res) => {
   try {
     const { userId } = req.body;
     if (!userId) return res.status(400).json({ message: "userId is required" });
+    if (!isValidId(userId)) {
+      return res.status(400).json({ message: "userId must be a valid user id" });
+    }
     if (String(userId) === String(req.user._id)) {
       return res.status(400).json({ message: "You cannot chat with yourself" });
     }
@@ -45,7 +49,7 @@ router.post("/", protect, async (req, res) => {
     chat = await populateChat(Chat.findById(created._id));
     res.status(201).json(chat);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
@@ -81,7 +85,7 @@ router.get("/", protect, async (req, res) => {
       })
     );
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
@@ -97,6 +101,14 @@ router.post("/group", protect, async (req, res) => {
     const members = [...new Set(userIds.map(String))].filter(
       (id) => id !== String(req.user._id)
     );
+    if (members.some((id) => !isValidId(id))) {
+      return res.status(400).json({ message: "userIds must all be valid user ids" });
+    }
+    // Reject ghost members: every id must belong to a real user.
+    const found = await User.countDocuments({ _id: { $in: members } });
+    if (found !== members.length) {
+      return res.status(400).json({ message: "One or more users do not exist" });
+    }
     const created = await Chat.create({
       chatName: name,
       isGroupChat: true,
@@ -106,11 +118,15 @@ router.post("/group", protect, async (req, res) => {
     const chat = await populateChat(Chat.findById(created._id));
     res.status(201).json(chat);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
 const requireGroupAdmin = async (req, res) => {
+  if (!isValidId(req.params.chatId)) {
+    res.status(400).json({ message: "chatId must be a valid chat id" });
+    return null;
+  }
   const chat = await Chat.findById(req.params.chatId);
   if (!chat) {
     res.status(404).json({ message: "Chat not found" });
@@ -133,14 +149,14 @@ router.put("/group/rename", protect, async (req, res) => {
     req.params.chatId = req.body.chatId;
     const chat = await requireGroupAdmin(req, res);
     if (!chat) return;
-    if (!req.body.chatName) {
+    if (!isNonEmptyString(req.body.chatName)) {
       return res.status(400).json({ message: "chatName is required" });
     }
-    chat.chatName = req.body.chatName;
+    chat.chatName = req.body.chatName.trim();
     await chat.save();
     res.json(await populateChat(Chat.findById(chat._id)));
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
@@ -152,13 +168,18 @@ router.put("/group/add", protect, async (req, res) => {
     if (!chat) return;
     const { userId } = req.body;
     if (!userId) return res.status(400).json({ message: "userId is required" });
+    if (!isValidId(userId)) {
+      return res.status(400).json({ message: "userId must be a valid user id" });
+    }
+    const target = await User.findById(userId);
+    if (!target) return res.status(404).json({ message: "User not found" });
     if (!chat.users.some((u) => String(u) === String(userId))) {
       chat.users.push(userId);
       await chat.save();
     }
     res.json(await populateChat(Chat.findById(chat._id)));
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
@@ -170,6 +191,9 @@ router.put("/group/remove", protect, async (req, res) => {
     if (!chat) return;
     const { userId } = req.body;
     if (!userId) return res.status(400).json({ message: "userId is required" });
+    if (!isValidId(userId)) {
+      return res.status(400).json({ message: "userId must be a valid user id" });
+    }
     if (String(userId) === String(chat.groupAdmin)) {
       return res.status(400).json({ message: "The group admin cannot be removed" });
     }
@@ -177,7 +201,7 @@ router.put("/group/remove", protect, async (req, res) => {
     await chat.save();
     res.json(await populateChat(Chat.findById(chat._id)));
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 });
 

@@ -24,6 +24,20 @@ const createApp = () => {
   app.use("/api/messages", messageRoutes);
 
   app.use((req, res) => res.status(404).json({ message: "Route not found" }));
+
+  // Global error handler: always JSON, never an HTML page or stack trace.
+  // Malformed JSON bodies (body-parser SyntaxError) are a client error -> 400.
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (err.type === "entity.parse.failed" || (err instanceof SyntaxError && "body" in err)) {
+      return res.status(400).json({ message: "Request body is not valid JSON" });
+    }
+    if (err.type === "entity.too.large") {
+      return res.status(413).json({ message: "Request body is too large" });
+    }
+    console.error("Unhandled error:", err.message);
+    return res.status(err.status || 500).json({ message: "Server error" });
+  });
   return app;
 };
 
@@ -51,7 +65,7 @@ if (require.main === module) {
       httpServer.listen(PORT, () => console.log(`ChatWave server running on port ${PORT}`));
     })
     .catch((err) => {
-      console.error("Failed to start server:", err.message);
+      console.error(`\n❌ ChatWave server failed to start.\n   ${err.message}\n`);
       process.exit(1);
     });
 }

@@ -176,10 +176,11 @@ chatwave-realtime-chat/
    npm install
    ```
 
-3. **Configure the server environment** — copy the example file and fill in your values (see [Environment Variables](#-environment-variables)):
+3. **Configure the server environment** — copy the example file and fill in your values (see [Environment Variables](#-environment-variables)). This step matters: without a `.env`, the server still starts for local development using the documented fallback values, but you should always set a real `JWT_SECRET` and `MONGO_URI` outside throwaway local work:
 
    ```bash
    cp .env.example .env
+   # then edit .env — at minimum set JWT_SECRET to a long random string
    ```
 
 4. **Install the client dependencies**
@@ -197,8 +198,8 @@ Server configuration lives in `server/.env`:
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `MONGO_URI` | Yes | — | MongoDB connection string |
-| `JWT_SECRET` | Yes | — | Secret used to sign JWTs — use a long random string |
+| `MONGO_URI` | Recommended | `mongodb://127.0.0.1:27017/chatwave` | MongoDB connection string. If unset, the server warns and falls back to the local default; if the database is unreachable, startup stops with a clear error message |
+| `JWT_SECRET` | Recommended | development-only fallback (warned in the log) | Secret used to sign JWTs — always set a long random string outside local development |
 | `PORT` | No | `5000` | Port the API + Socket.io server listens on |
 | `CLIENT_URL` | No | `http://localhost:5173` | Allowed CORS origin (the client URL) |
 

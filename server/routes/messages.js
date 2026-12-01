@@ -2,6 +2,7 @@ const express = require("express");
 const Message = require("../models/Message");
 const Chat = require("../models/Chat");
 const { protect } = require("../middleware/auth");
+const { isValidId } = require("../utils/validate");
 
 const router = express.Router();
 
@@ -14,6 +15,11 @@ const isMember = (chat, userId) =>
  * behave identically. Returns the fully populated message.
  */
 const createMessage = async ({ senderId, chatId, content }) => {
+  if (!isValidId(chatId)) {
+    const err = new Error("chatId must be a valid chat id");
+    err.status = 400;
+    throw err;
+  }
   const chat = await Chat.findById(chatId);
   if (!chat) {
     const err = new Error("Chat not found");
@@ -40,18 +46,19 @@ const createMessage = async ({ senderId, chatId, content }) => {
 // POST /api/messages — { chatId, content }
 router.post("/", protect, async (req, res) => {
   try {
-    const { chatId, content } = req.body;
-    if (!chatId || !content || !String(content).trim()) {
+    const { chatId, content } = req.body || {};
+    if (!chatId || typeof content !== "string" || !content.trim()) {
       return res.status(400).json({ message: "chatId and content are required" });
     }
     const message = await createMessage({
       senderId: req.user._id,
       chatId,
-      content: String(content).trim(),
+      content: content.trim(),
     });
     res.status(201).json(message);
   } catch (err) {
-    res.status(err.status || 500).json({ message: err.message });
+    if (err.status) return res.status(err.status).json({ message: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
@@ -71,6 +78,9 @@ const markMessagesRead = async (chatId, userId) =>
 // which is what drives the per-chat unreadCount back to 0.
 router.get("/:chatId", protect, async (req, res) => {
   try {
+    if (!isValidId(req.params.chatId)) {
+      return res.status(400).json({ message: "chatId must be a valid chat id" });
+    }
     const chat = await Chat.findById(req.params.chatId);
     if (!chat) return res.status(404).json({ message: "Chat not found" });
     if (!isMember(chat, req.user._id)) {
@@ -82,7 +92,7 @@ router.get("/:chatId", protect, async (req, res) => {
       .sort({ createdAt: 1 });
     res.json(messages);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: "Server error" });
   }
 });
 
